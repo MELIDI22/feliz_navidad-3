@@ -43,7 +43,7 @@
   <header id="topHeader" class="w-full max-w-3xl flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-900/85 border border-sky-400/30 shadow-lg shrink-0">
     <div class="flex items-center gap-2 min-w-0">
       <span class="inline-block w-2.5 h-2.5 rounded-sm bg-amber-300 animate-pulse shrink-0"></span>
-      <h1 class="text-[10px] sm:text-sm text-amber-200 tracking-wide truncate">NAVIDAD EN FAMILIA</h1>
+      <h1 class="text-[10px] sm:text-sm text-amber-200 tracking-wide truncate">Feliz Navidad Familia!</h1>
     </div>
     <div class="flex items-center gap-1.5 shrink-0">
       <button id="btnAudio" type="button" class="px-2.5 py-1.5 rounded-lg bg-sky-900/90 hover:bg-sky-800 active:scale-95 text-sky-100 text-[10px] sm:text-xs border border-sky-400/35 cursor-pointer touch-manipulation" title="Activar o silenciar melodía">
@@ -183,6 +183,7 @@
       let musicaActiva = false;
       let notaIndex = 0;
       let timerMusica = null;
+      let oscMusicaActual = null;
       const FACTOR_TEMPO_MUSICA = 1.5;
 
       const NOTAS = {
@@ -236,15 +237,15 @@
         ['B4', 200], ['A4', 200], ['B4', 200], ['C5', 200], ['B4', 320], ['A4', 220], ['G4', 360], ['R', 180],
 
         // 8. Hark! The Herald Angels Sing
-        ['D4', 180], ['G4', 180], ['G4', 240], ['Fs4', 120], ['G4', 180], ['B4', 180], ['B4', 180], ['A4', 260],
-        ['D5', 180], ['D5', 180], ['D5', 240], ['C5', 120], ['B4', 180], ['A4', 180], ['B4', 360], ['R', 260]
+        ['D4', 180], ['G4', 240], ['G4', 140], ['Fs4', 180], ['G4', 240], ['B4', 240], ['B4', 180], ['A4', 360],
+        ['D5', 240], ['D5', 180], ['D5', 140], ['C5', 180], ['B4', 240], ['A4', 240], ['B4', 400], ['R', 260]
       ];
 
       function initAudio() {
         if (!audioCtx) {
-          const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-          if (AudioContextClass) {
-            audioCtx = new AudioContextClass();
+          const AudioContext = window.AudioContext || window.webkitAudioContext;
+          if (AudioContext) {
+            audioCtx = new AudioContext();
           }
         }
         if (audioCtx && audioCtx.state === 'suspended') {
@@ -252,11 +253,18 @@
         }
       }
 
-      function tocarTonoPiezo(freq, duracionMs, vol) {
+      function tocarTonoPiezo(freq, duracionMs, vol, esMusica) {
         if (vol === undefined) vol = 0.055;
         if (!audioHabilitado || !freq) return;
         initAudio();
         if (!audioCtx) return;
+
+        if (esMusica && oscMusicaActual) {
+          try {
+            oscMusicaActual.stop();
+          } catch (e) {}
+          oscMusicaActual = null;
+        }
 
         const now = audioCtx.currentTime;
         const osc = audioCtx.createOscillator();
@@ -272,6 +280,15 @@
 
         osc.connect(gain);
         gain.connect(audioCtx.destination);
+
+        if (esMusica) {
+          oscMusicaActual = osc;
+          osc.onended = function () {
+            if (oscMusicaActual === osc) {
+              oscMusicaActual = null;
+            }
+          };
+        }
 
         osc.start(now);
         osc.stop(now + durSec);
@@ -304,22 +321,31 @@
       }
 
       function avanzarMusica() {
-        if (!musicaActiva) return;
+        if (!musicaActiva || !lucesEncendidas) {
+          detenerMusica();
+          return;
+        }
+        if (timerMusica) {
+          clearTimeout(timerMusica);
+          timerMusica = null;
+        }
         const item = MELODIA_LUCES[notaIndex];
         const nota = item[0];
         const dur = item[1] * FACTOR_TEMPO_MUSICA;
         const freq = NOTAS[nota] || 0;
         if (freq > 0 && audioHabilitado) {
-          tocarTonoPiezo(freq, dur * 0.85, 0.045);
+          tocarTonoPiezo(freq, dur * 0.85, 0.045, true);
         }
         notaIndex = (notaIndex + 1) % MELODIA_LUCES.length;
         timerMusica = setTimeout(avanzarMusica, dur);
       }
 
       function iniciarMusica() {
-        if (musicaActiva) return;
+        if (!lucesEncendidas || musicaActiva) return;
+        detenerMusica();
         initAudio();
         musicaActiva = true;
+        notaIndex = 0;
         avanzarMusica();
       }
 
@@ -329,12 +355,20 @@
           clearTimeout(timerMusica);
           timerMusica = null;
         }
+        if (oscMusicaActual) {
+          try {
+            oscMusicaActual.stop();
+          } catch (e) {}
+          oscMusicaActual = null;
+        }
       }
 
       btnAudio.addEventListener('click', function () {
         audioHabilitado = !audioHabilitado;
         btnAudio.textContent = audioHabilitado ? '♪ ON' : '♪ OFF';
-        if (audioHabilitado && lucesEncendidas && !musicaActiva) {
+        if (!audioHabilitado) {
+          detenerMusica();
+        } else if (lucesEncendidas && !musicaActiva) {
           iniciarMusica();
         }
       });
@@ -749,23 +783,50 @@
         }
 
         // Lucecitas navideñas colgando a los costados izquierdo y derecho
-        const coloresBombillas = ['#ef4444', '#facc15', '#22c55e', '#38bdf8', '#f472b6'];
+        const coloresBombillas = [
+          { hex: '#ef4444', rgb: '239, 68, 68' },
+          { hex: '#facc15', rgb: '250, 204, 21' },
+          { hex: '#22c55e', rgb: '34, 197, 94' },
+          { hex: '#38bdf8', rgb: '56, 189, 248' },
+          { hex: '#f472b6', rgb: '244, 114, 182' }
+        ];
         for (let side = 0; side < 2; side++) {
           const baseX = side === 0 ? 7 : VW - 8;
           pxRect(baseX, 0, 1, 208, '#1e293b');
           for (let ly = 12; ly <= 200; ly += 16) {
-            const idx = (ly / 16 + side * 2) % coloresBombillas.length;
+            const idx = (Math.floor(ly / 16) + side * 2) % coloresBombillas.length;
             const offset = side === 0 ? 2 : -3;
+            const bx = baseX + offset;
             pxRect(side === 0 ? baseX + 1 : baseX - 1, ly, 1, 1, '#334155');
             if (lucesEncendidas) {
-              const fase = Math.floor(frameCount / 14 + idx) % 2 === 0;
-              const col = coloresBombillas[idx];
-              pxRect(baseX + offset, ly - 1, 2, 3, col);
-              if (fase) {
-                pxRect(baseX + offset - 1, ly, 4, 1, 'rgba(255,255,255,0.45)');
+              const bombilla = coloresBombillas[idx];
+              const pulso = 0.72 + 0.28 * Math.sin(frameCount * 0.14 + idx * 1.4 + side * 1.7);
+
+              // Aura luminosa radial alrededor de cada bombilla encendida
+              const auraCx = (bx + 1) * sx;
+              const auraCy = (ly + 0.5) * sy;
+              const auraR = (7.5 + pulso * 2.5) * Math.min(sx, sy);
+              const auraGrad = ctx.createRadialGradient(auraCx, auraCy, 0, auraCx, auraCy, auraR);
+              auraGrad.addColorStop(0, 'rgba(' + bombilla.rgb + ', ' + (0.68 * pulso).toFixed(2) + ')');
+              auraGrad.addColorStop(0.5, 'rgba(' + bombilla.rgb + ', ' + (0.30 * pulso).toFixed(2) + ')');
+              auraGrad.addColorStop(1, 'rgba(' + bombilla.rgb + ', 0)');
+              ctx.fillStyle = auraGrad;
+              ctx.beginPath();
+              ctx.arc(auraCx, auraCy, auraR, 0, Math.PI * 2);
+              ctx.fill();
+
+              // Halo 8-bit y bombilla brillante con centro blanco
+              pxRect(bx - 1, ly - 2, 4, 5, 'rgba(' + bombilla.rgb + ', 0.35)');
+              pxRect(bx - 2, ly, 6, 1, 'rgba(' + bombilla.rgb + ', 0.45)');
+              pxRect(bx, ly - 3, 2, 7, 'rgba(' + bombilla.rgb + ', 0.35)');
+              pxRect(bx, ly - 1, 2, 3, bombilla.hex);
+              if (pulso > 0.76) {
+                pxRect(bx, ly, 1, 1, '#ffffff');
               }
             } else {
-              pxRect(baseX + offset, ly - 1, 2, 3, '#475569');
+              // Bombillas apagadas antes de accionar el interruptor
+              pxRect(bx, ly - 1, 2, 3, '#334155');
+              pxRect(bx, ly - 1, 1, 1, '#475569');
             }
           }
         }
@@ -1210,7 +1271,7 @@
           if (m.saltoTimer > 0) m.saltoTimer--;
         });
 
-        // Familia: parpadeo y caminata ágil al decorar el árbolllllll
+        // Familia: parpadeo y caminata ágil al decorar el árbol
         familia.forEach(function (p) {
           if (p.parpadeo > 0) {
             p.parpadeo--;
